@@ -1,5 +1,12 @@
 # wunderground-pws
 
+[![test](https://github.com/UpWorks/wunderground-pws/actions/workflows/test.yml/badge.svg)](https://github.com/UpWorks/wunderground-pws/actions/workflows/test.yml)
+[![License: MIT](https://img.shields.io/github/license/UpWorks/wunderground-pws)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)](https://www.python.org/)
+[![Dependencies: none](https://img.shields.io/badge/dependencies-none-brightgreen)](skills/wunderground-pws/scripts/wunderground-pws)
+[![Agent Skill](https://img.shields.io/badge/Agent%20Skill-spec%20valid-5A45FF)](https://agentskills.io)
+[![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-D97757)](#install)
+
 Your **Weather Underground personal weather station** in Claude Code and other agents that use
 [Agent Skills](https://agentskills.io). Ask "how much rain did we get this week?" or "what's it doing
 outside?" and the agent reads your station through **The Weather Company's official PWS API**.
