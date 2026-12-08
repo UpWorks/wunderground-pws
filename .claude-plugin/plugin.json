@@ -1,6 +1,6 @@
 {
   "name": "wunderground-pws",
-  "version": "1.0.0",
+  "version": "1.0.0-beta.1",
   "description": "Read-only access to your own Weather Underground personal weather station through The Weather Company's official PWS API: current conditions, 7-day daily and hourly history, and past dates.",
   "author": { "name": "UpWorks" },
   "homepage": "https://github.com/UpWorks/wunderground-pws",

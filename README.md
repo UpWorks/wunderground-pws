@@ -1,6 +1,7 @@
 # wunderground-pws
 
 [![test](https://github.com/UpWorks/wunderground-pws/actions/workflows/test.yml/badge.svg)](https://github.com/UpWorks/wunderground-pws/actions/workflows/test.yml)
+[![Release](https://img.shields.io/github/v/release/UpWorks/wunderground-pws?include_prereleases&sort=semver)](https://github.com/UpWorks/wunderground-pws/releases)
 [![License: MIT](https://img.shields.io/github/license/UpWorks/wunderground-pws)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)](https://www.python.org/)
 [![Dependencies: none](https://img.shields.io/badge/dependencies-none-brightgreen)](skills/wunderground-pws/scripts/wunderground-pws)
@@ -15,6 +16,9 @@ outside?" and the agent reads your station through **The Weather Company's offic
 - **Official API only.** `api.weather.com/v2/pws`, no scraping.
 - **Your key stays yours.** From the `WU_API_KEY` variable or macOS Keychain, never on a command line, and redacted from every error.
 - **No dependencies.** Python 3.10+ standard library. 16 offline tests run in CI.
+
+> **Status: beta.** Works on the author's station daily; feedback from other stations is welcome in
+> [Issues](https://github.com/UpWorks/wunderground-pws/issues).
 
 > **Who can use it:** since 2018, Weather Underground API keys go only to owners of an active station
 > that uploads to Weather Underground. If you have a station, your key is free.

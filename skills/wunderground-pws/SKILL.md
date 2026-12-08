@@ -5,7 +5,7 @@ license: MIT
 compatibility: Python 3.10+ (standard library only) and network access to api.weather.com. Needs a free Weather Underground API key, which is issued only to owners of an active station that uploads to Weather Underground. macOS Keychain is optional.
 metadata:
   author: UpWorks
-  version: "1.0.0"
+  version: "1.0.0-beta.1"
 ---
 
 # wunderground-pws
