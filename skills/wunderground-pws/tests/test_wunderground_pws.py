@@ -123,6 +123,40 @@ class Http(Base):
         self.assertEqual(code, 3)
 
 
+FORECAST = {"dayOfWeek": ["Tuesday", "Wednesday"], "daypart": [{
+    "daypartName": [None, "Tonight", "Tomorrow", "Tomorrow night"],
+    "temperature": [None, 46, 67, 41], "precipChance": [None, 32, 15, 4], "qpf": [None, 0.02, 0.0, 0.0],
+    "precipType": [None, "rain", "rain", "rain"], "wxPhraseLong": [None, "Showers Late", "AM Clouds/PM Sun", "Clear"],
+    "windPhrase": [None, "Winds light.", "Winds light.", "Winds NW at 5 to 10 mph."],
+    "thunderCategory": [None, "No thunder", "Thunder possible", "No thunder"], "narrative": [None, "a", "b", "c"]}]}
+
+
+class Forecast(Base):
+    def test_forecast_at_geocode_skips_null_parts(self):
+        code, out, _, uo = self.run_main(["forecast", "--at", "42.3612,-71.0581"], FakeResp(body=json.dumps(FORECAST).encode()))
+        self.assertEqual(code, 0)
+        url = uo.call_args[0][0].full_url
+        self.assertIn("/v3/wx/forecast/daily/5day", url); self.assertIn("geocode=42.36%2C-71.06", url)
+        self.assertNotIn("Today", out); self.assertIn("Tonight: 46", out); self.assertIn("Thunder possible", out)
+
+    def test_forecast_uses_station_location(self):
+        obs = dict(CURRENT["observations"][0], lat=42.361, lon=-71.058)
+        cur = FakeResp(body=json.dumps({"observations": [obs]}).encode()); fc = FakeResp(body=json.dumps(FORECAST).encode())
+        out = io.StringIO()
+        with mock.patch.object(bw.urllib.request, "urlopen", side_effect=[cur, fc]) as uo, contextlib.redirect_stdout(out):
+            code = bw.main(["forecast", "--station", "KTEST1"])
+        self.assertEqual(code, 0); self.assertEqual(uo.call_count, 2)
+        self.assertIn("/v2/pws/observations/current", uo.call_args_list[0][0][0].full_url)
+
+    def test_forecast_station_without_coords_exit_1(self):
+        code, _, err, _ = self.run_main(["forecast", "--station", "KTEST1"], FakeResp(body=json.dumps(CURRENT).encode()))
+        self.assertEqual(code, 1); self.assertIn("--at", err)
+
+    def test_forecast_bad_inputs_exit_2(self):
+        self.assertEqual(self.run_main(["forecast", "--at", "here"])[0], 2)
+        self.assertEqual(self.run_main(["forecast", "--days", "9", "--at", "1,2"])[0], 2)
+
+
 class Keychain(unittest.TestCase):
     def test_missing_item_is_fatal_with_add_hint(self):
         os.environ.pop("WU_API_KEY", None)

@@ -9,13 +9,13 @@
 [![Claude Code plugin](https://img.shields.io/badge/Claude%20Code-plugin-D97757)](#install)
 
 Your **Weather Underground personal weather station** in Claude Code and other agents that use
-[Agent Skills](https://agentskills.io). Ask "how much rain did we get this week?" or "what's it doing
-outside?" and the agent reads your station through **The Weather Company's official PWS API**.
+[Agent Skills](https://agentskills.io). Ask "how much rain did we get this week?", "what's it doing
+outside?" or "will it rain tomorrow?" and the agent reads your station through **The Weather Company's official PWS API**.
 
 - **Read-only.** The API has no write calls, and the skill makes none.
 - **Official API only.** `api.weather.com/v2/pws`, no scraping.
 - **Your key stays yours.** From the `WU_API_KEY` variable or macOS Keychain, never on a command line, and redacted from every error.
-- **No dependencies.** Python 3.10+ standard library. 16 offline tests run in CI.
+- **No dependencies.** Python 3.10+ standard library. 20 offline tests run in CI.
 
 > **Status: beta.** Works on the author's station daily; feedback from other stations is welcome in
 > [Issues](https://github.com/UpWorks/wunderground-pws/issues).
@@ -32,6 +32,7 @@ outside?" and the agent reads your station through **The Weather Company's offic
 | `daily` | Daily summaries for the last 7 days |
 | `hourly` | Hourly records for the last 7 days |
 | `history --start YYYY-MM-DD [--end YYYY-MM-DD] [--hourly]` | Past dates, up to 31 days per request |
+| `forecast [--days N] [--at LAT,LON]` | 5-day forecast (day and night) at your station, included with the same key |
 
 Options: `--units e|m|h|s`, `--json`, `--station ID`. Exit codes: 0 ok, 1 no data, 2 key/config, 3 network.
 

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """wunderground-pws: read-only access to a Weather Underground personal weather station (PWS)
-through The Weather Company's official PWS API (api.weather.com, v2), for station owners.
+through The Weather Company's official PWS API (api.weather.com, v2), for station owners, plus the
+5-day daily forecast (v3) that the same contributor key includes.
 
 Key: the WU_API_KEY environment variable, else macOS Keychain (service "wunderground-pws", account "default").
 Station: --station, else the WU_STATION_ID environment variable, else station.conf at the skill root.
@@ -130,6 +131,49 @@ def show_summary_row(r: dict, units: str, hourly=False) -> str:
             f"  rain {fmt(u.get('precipTotal'), L['r'])}")
 
 
+GEO_RE = re.compile(r"^\s*(-?\d{1,2}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)\s*$")
+
+
+def geocode(arg: str | None, sid: str, units: str, key: str) -> str:
+    """LAT,LON from --at, else the station's own coordinates from its latest observation."""
+    if arg:
+        m = GEO_RE.match(arg)
+        if not m or not (-90 <= float(m.group(1)) <= 90 and -180 <= float(m.group(2)) <= 180):
+            raise Fatal(f"--at should be LAT,LON: {arg!r}")
+        return f"{float(m.group(1)):.2f},{float(m.group(2)):.2f}"
+    rows = records(fetch("/v2/pws/observations/current", {"stationId": sid, "units": units}, key), "observations")
+    if not rows or rows[0].get("lat") is None:
+        raise NoData("station has no recent report to take coordinates from; pass --at LAT,LON")
+    return f"{rows[0]['lat']:.2f},{rows[0]['lon']:.2f}"
+
+
+def forecast_rows(d: dict, days: int) -> list:
+    """Flatten the v3 5-day forecast into day/night parts; skips parts the API has nulled (e.g. today after 3 pm)."""
+    dp = (d.get("daypart") or [{}])[0]
+    names = dp.get("daypartName") or []
+    out = []
+    for i, name in enumerate(names[: days * 2]):
+        if name is None:
+            continue
+        g = lambda k: (dp.get(k) or [None] * len(names))[i]
+        out.append({"name": name, "temperature": g("temperature"), "precipChance": g("precipChance"),
+                    "qpf": g("qpf"), "precipType": g("precipType"), "phrase": g("wxPhraseLong"),
+                    "wind": g("windPhrase"), "thunder": g("thunderCategory"), "narrative": g("narrative")})
+    return out
+
+
+def show_forecast(rows: list, units: str) -> str:
+    L = unit_labels(units)
+    lines = []
+    for r in rows:
+        line = (f"{r['name']}: {fmt(r['temperature'], L['t'])}, {fmt(r['precipChance'], '%')} {r.get('precipType') or 'precip'}"
+                f" ({fmt(r['qpf'], L['r'])}). {r.get('phrase') or ''}. {r.get('wind') or ''}")
+        if r.get("thunder") and r["thunder"] != "No thunder":
+            line += f" {r['thunder']}."
+        lines.append(line)
+    return "\n".join(lines)
+
+
 def parse_date(s: str) -> dt.date:
     try:
         return dt.date.fromisoformat(s)
@@ -165,6 +209,17 @@ def build_request(args) -> tuple[str, dict, tuple, str]:
 
 
 def run(args) -> int:
+    if args.cmd == "forecast":
+        if not 1 <= args.days <= 5:
+            raise Fatal("--days must be 1 to 5")
+        key = keychain_key(args.account)
+        geo = geocode(args.at, station_id(args.station) if not args.at else "", args.units, key)
+        d = fetch("/v3/wx/forecast/daily/5day", {"geocode": geo, "units": args.units, "language": "en-US"}, key)
+        rows = forecast_rows(d, args.days)
+        if not rows:
+            raise NoData("the forecast came back empty")
+        print(json.dumps(rows, indent=2) if args.json else show_forecast(rows, args.units))
+        return 0
     path, params, keys, view = build_request(args)
     payload = fetch(path, params, keychain_key(args.account))
     rows = records(payload, *keys)
@@ -193,6 +248,9 @@ def main(argv=None) -> int:
     sub.add_parser("current", parents=[common], help="latest observation (within the last 60 minutes)")
     sub.add_parser("daily", parents=[common], help="daily summaries, last 7 days")
     sub.add_parser("hourly", parents=[common], help="hourly history, last 7 days")
+    f = sub.add_parser("forecast", parents=[common], help="5-day forecast, day and night parts (default 3 days)")
+    f.add_argument("--days", type=int, default=3, help="1 to 5 (default 3)")
+    f.add_argument("--at", help="LAT,LON (default: the station's own location)")
     h = sub.add_parser("history", parents=[common], help="past dates, daily or hourly, up to 31 days")
     h.add_argument("--start", required=True, help="YYYY-MM-DD")
     h.add_argument("--end", help="YYYY-MM-DD (default: same as --start)")

@@ -30,8 +30,16 @@ history twcapi.co/v2PWSH · common usage guide twcapi.co/APICUG.
   1,500 calls a day and 30 a minute for contributor keys (unconfirmed). Call on demand.
 - The vendor puts the key in the query string, so the tool redacts `apiKey=` from every error.
 
+### Forecast (v3)
+`/v3/wx/forecast/daily/5day` with `geocode=LAT,LON` (rounded to 2 decimals, about 1 km), `units`, `language=en-US`.
+Listed in the contributor index as included with PWS keys. Day-level arrays (`temperatureMax/Min`, `narrative`,
+`qpf`, sun and moon times) plus `daypart[0]` with two entries per day (`daypartName`, `temperature`,
+`precipChance`, `qpf`, `precipType`, `wxPhraseLong`, `windPhrase`, `thunderCategory`, ...). After about 3 pm
+local time, today's day part is `null`; the tool skips nulls. Without `--at`, the tool first reads the
+station's `lat`/`lon` from `observations/current`.
+
 ## Testing
-Offline, with fake HTTP and Keychain, from this folder: `python3 -m unittest discover -s tests` (16 tests).
+Offline, with fake HTTP and Keychain, from this folder: `python3 -m unittest discover -s tests` (20 tests).
 
 ## Troubleshooting
 - Exit 2, HTTP 401/403: key wrong or revoked. Generate a new one and store it again (`security add-generic-password -U ...` updates).

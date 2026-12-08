@@ -1,17 +1,17 @@
 ---
 name: wunderground-pws
-description: Read-only access to your own Weather Underground personal weather station (PWS) through The Weather Company's official PWS API. Current conditions, 7-day daily and hourly history, and past dates up to 31 days per request. Use when the user asks about the weather at their station or home, rain totals, temperatures, wind, humidity or pressure, wants recent or past weather for planning or records, or needs to check that their station is reporting.
+description: Read-only access to your own Weather Underground personal weather station (PWS) through The Weather Company's official PWS API. Current conditions, 7-day daily and hourly history, past dates up to 31 days per request, and the 5-day forecast for the station's location. Use when the user asks about the weather at their station or home, the forecast, rain totals, temperatures, wind, humidity or pressure, wants recent or past weather for planning or records, or needs to check that their station is reporting.
 license: MIT
 compatibility: Python 3.10+ (standard library only) and network access to api.weather.com. Needs a free Weather Underground API key, which is issued only to owners of an active station that uploads to Weather Underground. macOS Keychain is optional.
 metadata:
   author: UpWorks
-  version: "1.0.0-beta.1"
+  version: "1.1.0-beta.1"
 ---
 
 # wunderground-pws
 
 Reads a Weather Underground personal weather station with The Weather Company's official PWS API
-(`api.weather.com/v2/pws/...`). Read-only: the API has no write calls. No rate limit is published,
+(`api.weather.com/v2/pws/...`), plus the 5-day forecast (`/v3/wx/forecast/daily/5day`) the same key includes. Read-only: the API has no write calls. No rate limit is published,
 so call it when asked; don't loop or poll.
 
 ## Setup
@@ -32,6 +32,7 @@ Run `scripts/wunderground-pws <command> [options]` from this skill's folder. Opt
 | `daily` | Daily summaries for the last 7 days: low/high/avg temp, humidity, max gust, rain. |
 | `hourly` | Hourly records for the last 7 days. |
 | `history --start YYYY-MM-DD [--end YYYY-MM-DD] [--hourly]` | Past dates only (not today), up to 31 days per request; daily summaries by default. |
+| `forecast [--days N] [--at LAT,LON]` | Forecast by day and night parts, 1–5 days (default 3): temp, precip chance and amount, conditions, wind, thunder. Location defaults to the station's own (one extra call). Quote it; don't add predictions. |
 
 Options: `--units e|m|h|s` (imperial default, metric, UK hybrid, metric SI), `--json` (raw records),
 `--station ID`, `--account NAME` (Keychain account).
