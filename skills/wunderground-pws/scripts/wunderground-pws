@@ -1,0 +1,209 @@
+#!/usr/bin/env python3
+"""wunderground-pws: read-only access to a Weather Underground personal weather station (PWS)
+through The Weather Company's official PWS API (api.weather.com, v2), for station owners.
+
+Key: the WU_API_KEY environment variable, else macOS Keychain (service "wunderground-pws", account "default").
+Station: --station, else the WU_STATION_ID environment variable, else station.conf at the skill root.
+Exit codes: 0 ok, 1 no data (HTTP 204 or empty), 2 auth/config/fatal, 3 network.
+Python 3.10+, standard library only. The API key is never printed: URLs in errors are redacted."""
+import argparse, datetime as dt, gzip, json, os, re, subprocess, sys, urllib.error, urllib.parse, urllib.request
+from pathlib import Path
+
+KEYCHAIN_SERVICE = "wunderground-pws"
+HOST = "https://api.weather.com"
+TIMEOUT = 20
+SKILL_ROOT = Path(__file__).resolve().parent.parent
+UNIT_OBJ = {"e": "imperial", "m": "metric", "h": "uk_hybrid", "s": "metric_si"}
+STATION_RE = re.compile(r"^[A-Z0-9]{4,20}$")
+
+
+class Fatal(Exception):
+    code = 2
+
+
+class NoData(Exception):
+    code = 1
+
+
+class Network(Exception):
+    code = 3
+
+
+def redact(text: str) -> str:
+    return re.sub(r"(apiKey=)[^&\s]+", r"\1***", text)
+
+
+def keychain_key(account: str) -> str:
+    env = os.environ.get("WU_API_KEY")
+    if env:
+        return env.strip()
+    try:
+        out = subprocess.run(["/usr/bin/security", "find-generic-password", "-s", KEYCHAIN_SERVICE,
+                              "-a", account, "-w"], capture_output=True, text=True, check=True)
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        raise Fatal(f"no API key: set WU_API_KEY, or on macOS store it with: "
+                    f"security add-generic-password -s {KEYCHAIN_SERVICE} -a {account} -w")
+    key = out.stdout.strip()
+    if not key:
+        raise Fatal("Keychain item is empty")
+    return key
+
+
+def station_id(arg: str | None) -> str:
+    sid = arg or os.environ.get("WU_STATION_ID")
+    if not sid:
+        conf = SKILL_ROOT / "station.conf"
+        if conf.exists():
+            lines = [l.split("#")[0].strip() for l in conf.read_text().splitlines()]
+            sid = next((l for l in lines if l), None)
+    if not sid:
+        raise Fatal("no station: pass --station, set WU_STATION_ID, or put the ID in station.conf")
+    sid = sid.upper()
+    if not STATION_RE.match(sid):
+        raise Fatal(f"station ID looks wrong: {sid!r}")
+    return sid
+
+
+def fetch(path: str, params: dict, key: str) -> dict:
+    q = urllib.parse.urlencode({**params, "format": "json", "apiKey": key})
+    url = f"{HOST}{path}?{q}"
+    req = urllib.request.Request(url, headers={"Accept-Encoding": "gzip", "Accept": "application/json",
+                                               "User-Agent": "wunderground-pws/1.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
+            status, body, enc = resp.status, resp.read(), resp.headers.get("Content-Encoding", "")
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403):
+            raise Fatal(f"HTTP {e.code}: key rejected or not allowed for this station (check the key in Keychain)")
+        if e.code == 404:
+            raise Fatal(f"HTTP 404: unknown station or endpoint ({path})")
+        if e.code == 400:
+            raise Fatal(f"HTTP 400: bad request ({redact(url)})")
+        raise Network(f"HTTP {e.code} from {path}")
+    except (urllib.error.URLError, TimeoutError, OSError) as e:
+        raise Network(f"network error on {path}: {redact(str(e))}")
+    if status == 204 or not body:
+        raise NoData(f"no data for this request ({path})")
+    if enc == "gzip" or body[:2] == b"\x1f\x8b":
+        body = gzip.decompress(body)
+    try:
+        return json.loads(body)
+    except json.JSONDecodeError:
+        raise Network(f"unreadable response from {path}")
+
+
+def records(payload: dict, *keys: str) -> list:
+    for k in keys:
+        if isinstance(payload.get(k), list):
+            return payload[k]
+    return [payload] if payload else []
+
+
+def fmt(v, unit=""):
+    return "–" if v is None else f"{v}{unit}"
+
+
+def unit_labels(units: str) -> dict:
+    return {"e": {"t": "°F", "w": " mph", "p": " inHg", "r": " in"},
+            "m": {"t": "°C", "w": " km/h", "p": " mb", "r": " mm"},
+            "h": {"t": "°C", "w": " mph", "p": " mb", "r": " mm"},
+            "s": {"t": "°C", "w": " m/s", "p": " mb", "r": " mm"}}[units]
+
+
+def show_current(obs: dict, units: str) -> str:
+    u, L = obs.get(UNIT_OBJ[units], {}), unit_labels(units)
+    return "\n".join([
+        f"{obs.get('stationID')} · {obs.get('neighborhood') or ''} · {obs.get('obsTimeLocal')}",
+        f"Temp {fmt(u.get('temp'), L['t'])} (feels {fmt(u.get('heatIndex') if (u.get('temp') or 0) >= 70 else u.get('windChill'), L['t'])})"
+        f" · Humidity {fmt(obs.get('humidity'), '%')} · Dew point {fmt(u.get('dewpt'), L['t'])}",
+        f"Wind {fmt(u.get('windSpeed'), L['w'])} gust {fmt(u.get('windGust'), L['w'])} from {fmt(obs.get('winddir'), '°')}",
+        f"Pressure {fmt(u.get('pressure'), L['p'])} · Rain today {fmt(u.get('precipTotal'), L['r'])} (rate {fmt(u.get('precipRate'), L['r'])}/h)",
+        f"UV {fmt(obs.get('uv'))} · Solar {fmt(obs.get('solarRadiation'), ' W/m²')} · QC {obs.get('qcStatus')}",
+    ])
+
+
+def show_summary_row(r: dict, units: str, hourly=False) -> str:
+    u, L = r.get(UNIT_OBJ[units], {}), unit_labels(units)
+    when = (r.get("obsTimeLocal") or "")[: 16 if hourly else 10]
+    return (f"{when}  {fmt(u.get('tempLow'), L['t'])}–{fmt(u.get('tempHigh'), L['t'])} avg {fmt(u.get('tempAvg'), L['t'])}"
+            f"  hum {fmt(r.get('humidityAvg'), '%')}  gust {fmt(u.get('windgustHigh'), L['w'])}"
+            f"  rain {fmt(u.get('precipTotal'), L['r'])}")
+
+
+def parse_date(s: str) -> dt.date:
+    try:
+        return dt.date.fromisoformat(s)
+    except ValueError:
+        raise Fatal(f"bad date {s!r}: use YYYY-MM-DD")
+
+
+def build_request(args) -> tuple[str, dict, tuple, str]:
+    """Return (path, params, record keys, view) for a command. Pure: no network, testable."""
+    base = {"stationId": station_id(args.station), "units": args.units, "numericPrecision": "decimal"}
+    if args.cmd in ("current", "check"):
+        return "/v2/pws/observations/current", base, ("observations",), "current"
+    if args.cmd == "daily":
+        return "/v2/pws/dailysummary/7day", base, ("summaries",), "daily"
+    if args.cmd == "hourly":
+        return "/v2/pws/observations/hourly/7day", base, ("observations",), "hourly"
+    if args.cmd == "history":
+        start = parse_date(args.start)
+        end = parse_date(args.end) if args.end else start
+        if end < start:
+            raise Fatal("--end is before --start")
+        if (end - start).days + 1 > 31:
+            raise Fatal("history covers at most 31 days per request")
+        if end >= dt.date.today():
+            raise Fatal("history covers past days only; use current, hourly or daily for today")
+        path = f"/v2/pws/history/{'hourly' if args.hourly else 'daily'}"
+        if start == end:
+            params = {**base, "date": start.strftime("%Y%m%d")}
+        else:
+            params = {**base, "startDate": start.strftime("%Y%m%d"), "endDate": end.strftime("%Y%m%d")}
+        return path, params, ("observations", "summaries"), "hourly" if args.hourly else "daily"
+    raise Fatal(f"unknown command {args.cmd}")
+
+
+def run(args) -> int:
+    path, params, keys, view = build_request(args)
+    payload = fetch(path, params, keychain_key(args.account))
+    rows = records(payload, *keys)
+    if not rows:
+        raise NoData("the station returned no records")
+    if args.json:
+        print(json.dumps(rows if view != "current" else rows[0], indent=2))
+    elif args.cmd == "check":
+        print(f"ok: {rows[0].get('stationID')} reported {rows[0].get('obsTimeLocal')}")
+    elif view == "current":
+        print(show_current(rows[0], args.units))
+    else:
+        print("\n".join(show_summary_row(r, args.units, hourly=(view == "hourly")) for r in rows))
+    return 0
+
+
+def main(argv=None) -> int:
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--station", help="PWS station ID (default: WU_STATION_ID or station.conf)")
+    common.add_argument("--units", choices=list(UNIT_OBJ), default="e", help="e imperial (default), m metric, h UK hybrid, s metric SI")
+    common.add_argument("--account", default="default", help="macOS Keychain account (default: default)")
+    common.add_argument("--json", action="store_true", help="print the raw records as JSON")
+    p = argparse.ArgumentParser(prog="wunderground-pws", description=__doc__.split("\n")[0])
+    sub = p.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("check", parents=[common], help="one call; confirms key and station work")
+    sub.add_parser("current", parents=[common], help="latest observation (within the last 60 minutes)")
+    sub.add_parser("daily", parents=[common], help="daily summaries, last 7 days")
+    sub.add_parser("hourly", parents=[common], help="hourly history, last 7 days")
+    h = sub.add_parser("history", parents=[common], help="past dates, daily or hourly, up to 31 days")
+    h.add_argument("--start", required=True, help="YYYY-MM-DD")
+    h.add_argument("--end", help="YYYY-MM-DD (default: same as --start)")
+    h.add_argument("--hourly", action="store_true", help="hourly records instead of daily summaries")
+    args = p.parse_args(argv)
+    try:
+        return run(args)
+    except (Fatal, NoData, Network) as e:
+        print(f"wunderground-pws: {redact(str(e))}", file=sys.stderr)
+        return e.code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

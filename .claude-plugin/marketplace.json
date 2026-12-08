@@ -1,0 +1,14 @@
+{
+  "name": "wunderground-pws",
+  "owner": { "name": "UpWorks" },
+  "description": "Marketplace for the wunderground-pws plugin: your Weather Underground station in Claude Code.",
+  "plugins": [
+    {
+      "name": "wunderground-pws",
+      "source": "./",
+      "description": "Read-only access to your own Weather Underground personal weather station via the official PWS API.",
+      "category": "productivity",
+      "tags": ["weather", "pws", "wunderground"]
+    }
+  ]
+}
